@@ -578,20 +578,16 @@ function autoDraftSummary(mode) {
   const draft = targetList.map((o, idx) => {
     let line = `${idx + 1}. Đ/c ${o.FullName}${o.Department ? ' (' + o.Department + ')' : ''}: ${o.Content}`;
     if (o.ChairReply) {
-      line += `
-   -> Chủ tọa kết luận/phản hồi: ${o.ChairReply}`;
+      line += `\n   -> Chủ tọa kết luận/phản hồi: ${o.ChairReply}`;
     }
     return line;
-  }).join('
-');
+  }).join('\n');
 
   const box = document.getElementById('txtSummary');
   if (mode === 'ALL') {
-    box.value = `TỔNG HỢP Ý KIẾN THẢO LUẬN (${targetList.length} ý kiến):
-` + draft;
+    box.value = `TỔNG HỢP Ý KIẾN THẢO LUẬN (${targetList.length} ý kiến):\n` + draft;
   } else {
-    box.value = (box.value ? box.value + '
-' : '') + draft;
+    box.value = (box.value ? box.value + '\n' : '') + draft;
   }
 }
 
