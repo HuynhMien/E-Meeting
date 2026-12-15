@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phòng họp không giấy - e-Cabinet</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+  <link href="style.css" rel="stylesheet">
+</head>
+<body>
+
+<div id="loginScreen" class="container">
+  <div class="card shadow login-box">
+    <div class="card-body p-4">
+      <div class="text-center mb-4">
+        <i class="bi bi-tablet-landscape text-primary" style="font-size: 3rem;"></i>
+        <h4 class="mt-2 fw-bold">PHÒNG HỌP KHÔNG GIẤY</h4>
+        <p class="text-muted small">Hệ thống quản lý họp & biểu quyết điện tử</p>
+      </div>
+      <div id="apiWarning" class="alert alert-warning small d-none">
+        Chưa cấu hình <code>APPS_SCRIPT_URL</code> trong file <code>config.js</code> hoặc giao diện.
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Tên đăng nhập</label>
+        <input type="text" id="username" class="form-control" placeholder="VD: admin, thuky hoặc daibieu1">
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Mật khẩu</label>
+        <input type="password" id="password" class="form-control" placeholder="••••••">
+      </div>
+      <div id="loginError" class="text-danger small mb-3"></div>
+      <button onclick="handleLogin()" id="btnLogin" class="btn btn-primary w-100">
+        <i class="bi bi-box-arrow-in-right"></i> Đăng nhập
+      </button>
+    </div>
+  </div>
+</div>
+
+<div id="appScreen" class="d-none">
+  <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm">
+    <div class="container-fluid">
+      <a class="navbar-brand fw-bold" href="#"><i class="bi bi-laptop"></i> e-CABINET</a>
+      <div class="d-flex align-items-center text-white">
+        <span class="me-3 small">
+          <i class="bi bi-person-circle"></i> <strong id="lblFullName"></strong>
+          (<span id="lblRole" class="badge bg-warning text-dark"></span>)
+        </span>
+        <button onclick="refreshData()" class="btn btn-sm btn-outline-light me-2" title="Làm mới dữ liệu">
+          <i class="bi bi-arrow-clockwise"></i>
+        </button>
+        <button onclick="logout()" class="btn btn-sm btn-danger">Thoát</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="container-fluid mt-3">
+    <div class="row">
+      <div class="col-md-4 col-lg-3 mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <h6 class="fw-bold mb-0"><i class="bi bi-calendar-event"></i> Danh sách phiên họp</h6>
+          <button id="btnNewMeeting" class="btn btn-sm btn-success d-none" data-bs-toggle="modal" data-bs-target="#modalMeeting">
+            <i class="bi bi-plus-lg"></i> Tạo mới
+          </button>
+        </div>
+        <div id="meetingList"></div>
+      </div>
+
+      <div class="col-md-8 col-lg-9">
+        <div id="emptyState" class="card p-5 text-center text-muted">
+          <i class="bi bi-hand-index-thumb" style="font-size: 2.5rem;"></i>
+          <p class="mt-2">Chọn một cuộc họp bên trái để xem tài liệu, thảo luận và biểu quyết</p>
+        </div>
+
+        <div id="meetingDetail" class="d-none">
+          <div class="card shadow-sm mb-3">
+            <div class="card-body">
+              <div class="d-flex justify-content-between align-items-start">
+                <div>
+                  <h4 id="detTitle" class="fw-bold text-primary mb-1"></h4>
+                  <p class="text-muted small mb-0">
+                    <i class="bi bi-clock"></i> <span id="detTime"></span> |
+                    <i class="bi bi-geo-alt"></i> <span id="detLocation"></span>
+                  </p>
+                </div>
+                <span id="detStatus" class="badge bg-success"></span>
+              </div>
+            </div>
+          </div>
+
+          <ul class="nav nav-tabs mb-3" id="meetingTabs">
+            <li class="nav-item">
+              <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabDocs">
+                <i class="bi bi-file-earmark-pdf"></i> Tài liệu họp (<span id="cntDocs">0</span>)
+              </button>
+            </li>
+            <li class="nav-item">
+              <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabOpinions">
+                <i class="bi bi-chat-dots"></i> Ý kiến & Tổng hợp (<span id="cntOpinions">0</span>)
+              </button>
+            </li>
+            <li class="nav-item">
+              <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPolls">
+                <i class="bi bi-check2-square"></i> Biểu quyết điện tử (<span id="cntPolls">0</span>)
+              </button>
+            </li>
+          </ul>
+
+          <div class="tab-content">
+            <div class="tab-pane fade show active" id="tabDocs">
+              <div class="mb-3 text-end">
+                <button id="btnAddDoc" class="btn btn-sm btn-primary d-none" data-bs-toggle="modal" data-bs-target="#modalDoc">
+                  <i class="bi bi-upload"></i> Thêm link tài liệu
+                </button>
+              </div>
+              <div id="docList" class="list-group"></div>
+            </div>
+
+            <div class="tab-pane fade" id="tabOpinions">
+              <div class="row">
+                <div class="col-md-7">
+                  <div class="card p-3 mb-3">
+                    <label class="form-label fw-bold">Gửi ý kiến tham gia thảo luận</label>
+                    <textarea id="txtOpinion" class="form-control mb-2" rows="2" placeholder="Nhập nội dung ý kiến của đại biểu..."></textarea>
+                    <div class="text-end">
+                      <button onclick="sendOpinion()" class="btn btn-primary btn-sm">
+                        <i class="bi bi-send"></i> Gửi ý kiến
+                      </button>
+                    </div>
+                  </div>
+                  <div id="opinionList"></div>
+                </div>
+
+                <div class="col-md-5">
+                  <div class="card border-warning">
+                    <div class="card-header bg-warning text-dark fw-bold">
+                      <i class="bi bi-journal-check"></i> Kết luận / Tổng hợp ý kiến
+                    </div>
+                    <div class="card-body">
+                      <textarea id="txtSummary" class="form-control mb-2" rows="8" placeholder="Chưa có nội dung tổng hợp..."></textarea>
+                      <div id="adminSummaryControls" class="d-none">
+                        <button onclick="autoDraftSummary()" class="btn btn-outline-secondary btn-sm mb-2 w-100">
+                          <i class="bi bi-magic"></i> Gom nhanh các ý kiến mới
+                        </button>
+                        <button onclick="saveSummary()" class="btn btn-warning btn-sm w-100 fw-bold">
+                          <i class="bi bi-save"></i> Lưu & Công bố tổng hợp
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="tab-pane fade" id="tabPolls">
+              <div class="mb-3 text-end">
+                <button id="btnAddPoll" class="btn btn-sm btn-primary d-none" data-bs-toggle="modal" data-bs-target="#modalPoll">
+                  <i class="bi bi-plus-circle"></i> Tạo nội dung biểu quyết
+                </button>
+              </div>
+              <div id="pollList"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modals -->
+<div class="modal fade" id="modalMeeting" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">Tạo phiên họp mới</h5></div>
+      <div class="modal-body">
+        <input id="mTitle" class="form-control mb-2" placeholder="Tên cuộc họp (VD: Họp giao ban tháng 12)">
+        <input id="mTime" class="form-control mb-2" placeholder="Thời gian (VD: 08:30 - 15/12/2026)">
+        <input id="mLocation" class="form-control mb-2" placeholder="Địa điểm (VD: Phòng họp trực tuyến A1)">
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+        <button onclick="saveMeeting()" class="btn btn-primary">Lưu phiên họp</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="modalDoc" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">Thêm tài liệu cuộc họp</h5></div>
+      <div class="modal-body">
+        <input id="dTitle" class="form-control mb-2" placeholder="Tên tài liệu / Tờ trình">
+        <input id="dUrl" class="form-control mb-2" placeholder="Link Google Drive / PDF">
+        <input id="dType" class="form-control mb-2" placeholder="Loại tài liệu (VD: Tờ trình, Dự thảo Nghị quyết)">
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+        <button onclick="saveDoc()" class="btn btn-primary">Thêm tài liệu</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="modalPoll" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">Tạo nội dung biểu quyết</h5></div>
+      <div class="modal-body">
+        <label class="form-label">Nội dung biểu quyết</label>
+        <textarea id="pQuestion" class="form-control mb-2" rows="2" placeholder="VD: Thông qua Dự thảo Kế hoạch năm 2027?"></textarea>
+        <label class="form-label">Các phương án (cách nhau bởi dấu phẩy)</label>
+        <input id="pOptions" class="form-control" value="Tán thành, Không tán thành, Ý kiến khác">
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+        <button onclick="savePoll()" class="btn btn-primary">Phát hành biểu quyết</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
