@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Phòng họp không giấy - e-Cabinet</title>
+  <title>Bệnh viện ĐKKV Hồng Ngự - Phòng họp không giấy</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
   <link href="style.css" rel="stylesheet">
@@ -17,18 +17,18 @@
       <div class="text-center mb-4">
         <i class="bi bi-tablet-landscape text-primary" style="font-size: 3rem;"></i>
         <h4 class="mt-2 fw-bold">PHÒNG HỌP KHÔNG GIẤY</h4>
-        <p class="text-muted small">Quản lý phiên họp, tài liệu đa định dạng, thảo luận & biểu quyết</p>
+        <p class="text-muted small"> Thảo luận & biểu quyết</p>
       </div>
       <div id="apiWarning" class="alert alert-warning small d-none">
         Chưa cấu hình <code>APPS_SCRIPT_URL</code> trong file <code>config.js</code>.
       </div>
       <div class="mb-3">
         <label class="form-label">Tên đăng nhập</label>
-        <input type="text" id="username" class="form-control" placeholder="admin / chutoa / thuky / daibieu1">
+        <input type="text" id="username" class="form-control" placeholder="Tên đăng nhập">
       </div>
       <div class="mb-3">
         <label class="form-label">Mật khẩu</label>
-        <input type="password" id="password" class="form-control" placeholder="••••••">
+        <input type="password" id="password" class="form-control" placeholder="Mật khẩu">
       </div>
       <div id="loginError" class="text-danger small mb-3"></div>
       <button onclick="handleLogin()" id="btnLogin" class="btn btn-primary w-100">
@@ -42,7 +42,7 @@
 <div id="appScreen" class="d-none">
   <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm">
     <div class="container-fluid">
-      <a class="navbar-brand fw-bold" href="#"><i class="bi bi-laptop"></i> e-CABINET</a>
+      <a class="navbar-brand fw-bold" href="#"><i class="bi bi-laptop"></i> Bệnh viện ĐKKV Hồng Ngự - Phòng họp không giấy</a>
       <div class="d-flex align-items-center text-white flex-wrap gap-2">
         <span class="small">
           <i class="bi bi-person-circle"></i> <strong id="lblFullName"></strong>
