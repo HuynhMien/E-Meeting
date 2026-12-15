@@ -3,6 +3,9 @@ const APPS_SCRIPT_URL = CFG.APPS_SCRIPT_URL || '';
 const POLL_INTERVAL_MS = CFG.POLL_INTERVAL_MS || 15000;
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15MB
 
+const SESSION_STORAGE_KEY = 'ecabinet_session_user_v1';
+const SELECTED_MEETING_KEY = 'ecabinet_selected_meeting_v1';
+
 const ALLOWED_EXTENSIONS = [
   '.pdf',
   '.doc', '.docx',
@@ -16,6 +19,8 @@ let currentUser = null;
 let appData = { meetings: [], documents: [], opinions: [], polls: [], votes: [] };
 let selectedMeetingId = null;
 let pickedFilePayload = null;
+let isSummaryDirty = false;
+let lastLoadedMeetingSummary = '';
 
 const STAFF_ROLES = ['ADMIN', 'CHU_TRI', 'THU_KY'];
 const CHAIR_ROLES = ['ADMIN', 'CHU_TRI'];
@@ -25,7 +30,33 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('apiWarning').classList.remove('d-none');
   }
   setupDragAndDrop();
+  bindSummaryEditorEvents();
+
+  try {
+    const savedMeetingId = localStorage.getItem(SELECTED_MEETING_KEY);
+    if (savedMeetingId) {
+      selectedMeetingId = savedMeetingId;
+    }
+    const savedUserRaw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (savedUserRaw) {
+      const parsedUser = JSON.parse(savedUserRaw);
+      if (parsedUser && parsedUser.UserID) {
+        currentUser = parsedUser;
+        initApp();
+      }
+    }
+  } catch (e) {
+    // Bỏ qua lỗi đọc localStorage nếu trình duyệt chặn
+  }
 });
+
+function bindSummaryEditorEvents() {
+  const summaryEl = document.getElementById('txtSummary');
+  if (!summaryEl) return;
+  summaryEl.addEventListener('input', () => {
+    isSummaryDirty = summaryEl.value !== lastLoadedMeetingSummary;
+  });
+}
 
 function setupDragAndDrop() {
   const dropZone = document.getElementById('docDropZone');
@@ -74,6 +105,9 @@ async function handleLogin() {
       return;
     }
     currentUser = res.user;
+    try {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(currentUser));
+    } catch (e) {}
     initApp();
   } catch (err) {
     document.getElementById('loginError').innerText = 'Không kết nối được tới Apps Script: ' + err.message;
@@ -97,6 +131,7 @@ function initApp() {
     document.getElementById('btnNewMeeting').classList.remove('d-none');
     document.getElementById('staffDocActions').classList.remove('d-none');
     document.getElementById('btnAddPoll').classList.remove('d-none');
+    document.getElementById('btnCloseAllPolls').classList.remove('d-none');
     document.getElementById('adminSummaryControls').classList.remove('d-none');
     document.getElementById('exportControls').classList.remove('d-none');
     document.getElementById('opinionPrivacyBadge').innerText = 'Chế độ điều hành: Xem toàn bộ ý kiến';
@@ -106,10 +141,19 @@ function initApp() {
   }
 
   refreshData();
-  setInterval(refreshData, POLL_INTERVAL_MS);
+  if (!window.__ecabinetPollTimer) {
+    window.__ecabinetPollTimer = setInterval(refreshData, POLL_INTERVAL_MS);
+  }
 }
 
 function logout() {
+  try {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    localStorage.removeItem(SELECTED_MEETING_KEY);
+  } catch (e) {}
+  currentUser = null;
+  selectedMeetingId = null;
+  isSummaryDirty = false;
   location.reload();
 }
 
@@ -195,7 +239,12 @@ async function refreshData() {
   if (!data.success) return;
   appData = data;
   renderMeetings();
-  if (selectedMeetingId) selectMeeting(selectedMeetingId);
+  if (selectedMeetingId) {
+    const exists = appData.meetings.some(m => String(m.MeetingID) === String(selectedMeetingId));
+    if (exists) {
+      selectMeeting(selectedMeetingId);
+    }
+  }
 }
 
 function renderMeetings() {
@@ -214,7 +263,12 @@ function renderMeetings() {
 }
 
 function selectMeeting(meetingId) {
+  const isSwitchingMeeting = selectedMeetingId !== meetingId;
   selectedMeetingId = meetingId;
+  try {
+    localStorage.setItem(SELECTED_MEETING_KEY, String(meetingId || ''));
+  } catch (e) {}
+
   renderMeetings();
   const mtg = appData.meetings.find(m => m.MeetingID === meetingId);
   if (!mtg) return;
@@ -226,8 +280,22 @@ function selectMeeting(meetingId) {
   document.getElementById('detLocation').innerText = mtg.Location;
   document.getElementById('detStatus').innerText = mtg.Status;
 
-  if (document.activeElement.id !== 'txtSummary') {
-    document.getElementById('txtSummary').value = mtg.Summary || '';
+  const summaryEl = document.getElementById('txtSummary');
+  const serverSummary = mtg.Summary || '';
+
+  if (isSwitchingMeeting) {
+    isSummaryDirty = false;
+    lastLoadedMeetingSummary = serverSummary;
+    summaryEl.value = serverSummary;
+  } else {
+    // Tránh tự ghi đè khung tổng hợp khi người dùng đang chỉnh sửa hoặc đang có thay đổi chưa lưu
+    if (!isSummaryDirty && document.activeElement.id !== 'txtSummary') {
+      lastLoadedMeetingSummary = serverSummary;
+      summaryEl.value = serverSummary;
+    } else if (summaryEl.value === serverSummary) {
+      isSummaryDirty = false;
+      lastLoadedMeetingSummary = serverSummary;
+    }
   }
 
   renderDocs(meetingId);
@@ -257,11 +325,11 @@ function detectFileCategory(doc) {
     doc.MimeType || ''
   ].join(' ').toLowerCase();
 
-  if (raw.includes('image/') || /\.(jpg|jpeg|png|gif|webp|bmp)(|$|\?)/.test(raw)) return 'IMAGE';
-  if (raw.includes('application/pdf') || /\.pdf(|$|\?)/.test(raw)) return 'PDF';
-  if (raw.includes('wordprocessingml') || raw.includes('msword') || /\.(doc|docx|odt|rtf)(|$|\?)/.test(raw) || raw.includes('docs.google.com/document')) return 'WORD';
-  if (raw.includes('spreadsheetml') || raw.includes('ms-excel') || /\.(xls|xlsx|ods|csv)(|$|\?)/.test(raw) || raw.includes('docs.google.com/spreadsheets')) return 'EXCEL';
-  if (raw.includes('presentationml') || raw.includes('ms-powerpoint') || /\.(ppt|pptx|odp)(|$|\?)/.test(raw) || raw.includes('docs.google.com/presentation')) return 'PPT';
+  if (raw.includes('image/') || /\.(jpg|jpeg|png|gif|webp|bmp)(\b|$|\?)/.test(raw)) return 'IMAGE';
+  if (raw.includes('application/pdf') || /\.pdf(\b|$|\?)/.test(raw)) return 'PDF';
+  if (raw.includes('wordprocessingml') || raw.includes('msword') || /\.(doc|docx|odt|rtf)(\b|$|\?)/.test(raw) || raw.includes('docs.google.com/document')) return 'WORD';
+  if (raw.includes('spreadsheetml') || raw.includes('ms-excel') || /\.(xls|xlsx|ods|csv)(\b|$|\?)/.test(raw) || raw.includes('docs.google.com/spreadsheets')) return 'EXCEL';
+  if (raw.includes('presentationml') || raw.includes('ms-powerpoint') || /\.(ppt|pptx|odp)(\b|$|\?)/.test(raw) || raw.includes('docs.google.com/presentation')) return 'PPT';
   if (raw.includes('drive.google.com/drive/folders/')) return 'FOLDER';
   if (raw.includes('drive.google.com') || raw.includes('docs.google.com')) return 'DRIVE';
   return 'OTHER';
@@ -444,7 +512,6 @@ function openDocumentViewer(docId) {
 
   new bootstrap.Modal(document.getElementById('modalViewDoc')).show();
 
-  // 1. Hiển thị ảnh trực tiếp sắc nét (nếu từ Drive dùng thumbnail/uc, nếu link ảnh trực tiếp dùng FileUrl)
   if (cat === 'IMAGE') {
     const imgSrc = fileId
       ? `https://drive.google.com/thumbnail?id=${fileId}&sz=w2000`
@@ -458,13 +525,11 @@ function openDocumentViewer(docId) {
     return;
   }
 
-  // 2. Hiển thị qua Google Drive / Docs / Sheets / Slides Preview (hỗ trợ PDF, Word, Excel, PowerPoint, Text, Folder)
   if (previewUrl) {
     bodyEl.innerHTML = `<iframe src="${previewUrl}" class="doc-viewer-frame" allow="autoplay"></iframe>`;
     return;
   }
 
-  // 3. Link ngoài không thuộc Google Drive -> thử nhúng Google Docs Viewer hoặc iframe trực tiếp
   if (doc.FileUrl) {
     const gviewUrl = `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(doc.FileUrl)}`;
     bodyEl.innerHTML = `<iframe src="${gviewUrl}" class="doc-viewer-frame"></iframe>`;
@@ -565,39 +630,59 @@ async function sendChairReply(opinionId) {
   refreshData();
 }
 
+function formatOpinionLine(o, indexNumber) {
+  let line = `${indexNumber}. Đ/c ${o.FullName}${o.Department ? ' (' + o.Department + ')' : ''}: ${o.Content}`;
+  if (o.ChairReply) {
+    line += `\n   -> Chủ tọa kết luận/phản hồi: ${o.ChairReply}`;
+  }
+  return line;
+}
+
 function autoDraftSummary(mode) {
   const meetingOpinions = appData.opinions.filter(o => o.MeetingID === selectedMeetingId);
-  const targetList = mode === 'NEW'
-    ? meetingOpinions.filter(o => o.Status === 'NEW')
-    : meetingOpinions;
-
-  if (!targetList.length) {
-    return alert(mode === 'NEW' ? 'Không có ý kiến mới nào cần gom!' : 'Chưa có ý kiến nào trong phiên họp!');
-  }
-
-  const draft = targetList.map((o, idx) => {
-    let line = `${idx + 1}. Đ/c ${o.FullName}${o.Department ? ' (' + o.Department + ')' : ''}: ${o.Content}`;
-    if (o.ChairReply) {
-      line += `\n   -> Chủ tọa kết luận/phản hồi: ${o.ChairReply}`;
-    }
-    return line;
-  }).join('\n');
-
   const box = document.getElementById('txtSummary');
+
   if (mode === 'ALL') {
-    box.value = `TỔNG HỢP Ý KIẾN THẢO LUẬN (${targetList.length} ý kiến):\n` + draft;
-  } else {
-    box.value = (box.value ? box.value + '\n' : '') + draft;
+    if (!meetingOpinions.length) {
+      return alert('Chưa có ý kiến nào trong phiên họp!');
+    }
+    const draftAll = meetingOpinions.map((o, idx) => formatOpinionLine(o, idx + 1)).join('\n');
+    box.value = `TỔNG HỢP Ý KIẾN THẢO LUẬN (${meetingOpinions.length} ý kiến):\n` + draftAll;
+    isSummaryDirty = true;
+    return;
   }
+
+  // Chế độ 'NEW': chỉ lấy ý kiến chưa tổng hợp (Status === 'NEW') và không lặp lại ý kiến đã có trong khung
+  const currentText = box.value || '';
+  const newOpinions = meetingOpinions.filter(o => {
+    const isNew = String(o.Status || '').toUpperCase() === 'NEW';
+    const contentKey = `${o.FullName || ''}: ${o.Content || ''}`.trim();
+    const alreadyInBox = (o.Content && currentText.includes(String(o.Content).trim())) ||
+                         (contentKey && currentText.includes(contentKey));
+    return isNew && !alreadyInBox;
+  });
+
+  if (!newOpinions.length) {
+    return alert('Không có ý kiến mới nào cần gom thêm!');
+  }
+
+  const existingCount = (currentText.match(/^\d+\.\s/gm) || []).length;
+  const draftNew = newOpinions.map((o, idx) => formatOpinionLine(o, existingCount + idx + 1)).join('\n');
+
+  box.value = (currentText.trim() ? currentText.trimEnd() + '\n' : '') + draftNew;
+  isSummaryDirty = true;
 }
 
 async function saveSummary() {
+  const summaryVal = document.getElementById('txtSummary').value;
   const res = await callApi('synthesizeOpinions', {
     meetingId: selectedMeetingId,
-    summaryText: document.getElementById('txtSummary').value,
+    summaryText: summaryVal,
     userRole: currentUser.Role
   });
   if (res.success) {
+    isSummaryDirty = false;
+    lastLoadedMeetingSummary = summaryVal;
     alert('Đã lưu và công bố tổng hợp ý kiến!');
     refreshData();
   }
@@ -661,7 +746,7 @@ function exportSynthesisDoc() {
     </body></html>
   `;
 
-  const blob = new Blob(['﻿', html], { type: 'application/msword' });
+  const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -707,7 +792,7 @@ function exportSynthesisExcel() {
     </body></html>
   `;
 
-  const blob = new Blob(['﻿', tableHtml], { type: 'application/vnd.ms-excel' });
+  const blob = new Blob(['\ufeff', tableHtml], { type: 'application/vnd.ms-excel' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -828,6 +913,36 @@ async function castVote(pollId, option) {
 
 async function togglePoll(pollId, newStatus) {
   await callApi('togglePollStatus', { pollId, newStatus, userRole: currentUser.Role });
+  refreshData();
+}
+
+async function closeAllMeetingPolls() {
+  if (!selectedMeetingId) return alert('Vui lòng chọn một phiên họp!');
+  const openPolls = appData.polls.filter(p => p.MeetingID === selectedMeetingId && p.Status === 'OPEN');
+  if (!openPolls.length) {
+    return alert('Hiện không có biểu quyết nào đang mở trong phiên họp này!');
+  }
+  if (!confirm(`Xác nhận kết thúc tất cả ${openPolls.length} biểu quyết đang mở của phiên họp này?`)) return;
+
+  const res = await callApi('closeAllPolls', {
+    meetingId: selectedMeetingId,
+    userRole: currentUser.Role
+  });
+
+  if (res && res.success) {
+    alert(`Đã kết thúc ${res.closedCount ?? openPolls.length} biểu quyết đang mở!`);
+    refreshData();
+    return;
+  }
+
+  for (const p of openPolls) {
+    await callApi('togglePollStatus', {
+      pollId: p.PollID,
+      newStatus: 'CLOSED',
+      userRole: currentUser.Role
+    });
+  }
+  alert(`Đã kết thúc ${openPolls.length} biểu quyết đang mở!`);
   refreshData();
 }
 
