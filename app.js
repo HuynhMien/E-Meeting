@@ -134,6 +134,7 @@ function initApp() {
     document.getElementById('btnCloseAllPolls').classList.remove('d-none');
     document.getElementById('adminSummaryControls').classList.remove('d-none');
     document.getElementById('exportControls').classList.remove('d-none');
+    document.getElementById('pollExportControls').classList.remove('d-none');
     document.getElementById('opinionPrivacyBadge').innerText = 'Chế độ điều hành: Xem toàn bộ ý kiến';
   } else {
     document.getElementById('txtSummary').readOnly = true;
@@ -830,6 +831,221 @@ function printSynthesisReport() {
       <div style="white-space:pre-line; border:1px solid #999; padding:12px;">${summary}</div>
       <script>window.onload = () => { window.print(); };<\/script>
     </body></html>
+  `);
+  win.document.close();
+}
+
+
+// ==========================================
+// 5B. XUẤT MẪU BÁO CÁO KẾT QUẢ BIỂU QUYẾT (WORD / EXCEL / IN PDF)
+// ==========================================
+function buildPollResultRows() {
+  const mtg = appData.meetings.find(m => m.MeetingID === selectedMeetingId) || {};
+  const polls = appData.polls.filter(p => p.MeetingID === selectedMeetingId);
+
+  const rows = polls.map((p, idx) => {
+    const pollVotes = appData.votes.filter(v => v.PollID === p.PollID);
+    const total = pollVotes.length;
+
+    let agreeCount = 0;
+    let disagreeCount = 0;
+    let otherCount = 0;
+    const otherNotes = [];
+
+    pollVotes.forEach(v => {
+      const parsed = parseStoredOption(v.SelectedOption);
+      const norm = parsed.baseOpt.trim().toLowerCase();
+
+      if (norm.includes('không tán thành') || norm.includes('không đồng ý')) {
+        disagreeCount++;
+      } else if (norm.includes('tán thành') || norm.includes('đồng ý')) {
+        agreeCount++;
+      } else if (isOtherOption(parsed.baseOpt)) {
+        otherCount++;
+        if (parsed.note) {
+          otherNotes.push(`${v.UserID}: ${parsed.note}`);
+        }
+      } else {
+        otherCount++;
+        const label = parsed.note ? `${parsed.baseOpt} (${parsed.note})` : parsed.baseOpt;
+        otherNotes.push(`${v.UserID}: ${label}`);
+      }
+    });
+
+    const fmtPct = (cnt) => total > 0 ? `${Math.round((cnt / total) * 100)}%` : '0%';
+    const noteText = otherNotes.length ? otherNotes.join('; ') : '';
+
+    return {
+      stt: idx + 1,
+      question: p.Question || '',
+      total,
+      agreeCount,
+      agreePct: fmtPct(agreeCount),
+      disagreeCount,
+      disagreePct: fmtPct(disagreeCount),
+      otherCount,
+      otherPct: fmtPct(otherCount),
+      note: noteText
+    };
+  });
+
+  return { mtg, rows };
+}
+
+function buildPollResultTableHtml(mtg, rows) {
+  const bodyRowsHtml = rows.length ? rows.map(r => `
+    <tr>
+      <td style="text-align:center;">${r.stt}</td>
+      <td style="text-align:left;">${escapeAttr(r.question)}</td>
+      <td style="text-align:center;">${r.agreeCount}</td>
+      <td style="text-align:center;">${r.agreePct}</td>
+      <td style="text-align:center;">${r.disagreeCount}</td>
+      <td style="text-align:center;">${r.disagreePct}</td>
+      <td style="text-align:center;">${r.otherCount}</td>
+      <td style="text-align:center;">${r.otherPct}</td>
+      <td style="text-align:left;">${escapeAttr(r.note)}</td>
+    </tr>
+  `).join('') : `
+    <tr>
+      <td colspan="9" style="text-align:center; font-style:italic;">Chưa có nội dung biểu quyết nào trong phiên họp</td>
+    </tr>
+  `;
+
+  return `
+    <div style="text-align:center; font-weight:bold; font-size:14pt; line-height:1.35; margin-bottom:2px;">
+      KẾT QUẢ<br/>
+      BIỂU QUYẾT CÁC CHỈ TIÊU, NHIỆM VỤ
+    </div>
+    <div style="text-align:center; font-weight:bold; letter-spacing:2px; margin-bottom:8px;">-----</div>
+    <p style="text-align:center; margin-top:0; margin-bottom:12px; font-size:11.5pt;">
+      <b>Phiên họp:</b> ${escapeAttr(mtg.Title || '')} &nbsp;|&nbsp;
+      <b>Thời gian:</b> ${escapeAttr(mtg.StartTime || '')} &nbsp;|&nbsp;
+      <b>Địa điểm:</b> ${escapeAttr(mtg.Location || '')}
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th rowspan="2" style="width:6%; text-align:center; vertical-align:middle;">TT</th>
+          <th rowspan="2" style="width:28%; text-align:center; vertical-align:middle;">Tên Chỉ<br/>tiêu</th>
+          <th colspan="2" style="width:16%; text-align:center; vertical-align:middle;">Đồng ý</th>
+          <th colspan="2" style="width:16%; text-align:center; vertical-align:middle;">Không<br/>Đồng ý</th>
+          <th colspan="2" style="width:16%; text-align:center; vertical-align:middle;">Ý kiến khác</th>
+          <th rowspan="2" style="width:18%; text-align:center; vertical-align:middle;">Ghi chú</th>
+        </tr>
+        <tr>
+          <th style="width:8%; text-align:center; font-weight:normal; font-style:italic;">Số phiếu</th>
+          <th style="width:8%; text-align:center; font-weight:normal; font-style:italic;">Tỷ lệ</th>
+          <th style="width:8%; text-align:center; font-weight:normal; font-style:italic;">Số phiếu</th>
+          <th style="width:8%; text-align:center; font-weight:normal; font-style:italic;">Tỷ lệ</th>
+          <th style="width:8%; text-align:center; font-weight:normal; font-style:italic;">Số phiếu</th>
+          <th style="width:8%; text-align:center; font-weight:normal; font-style:italic;">Tỷ lệ</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${bodyRowsHtml}
+      </tbody>
+    </table>
+    <br/>
+    <table style="border:none; width:100%; margin-top:16px;">
+      <tr style="border:none;">
+        <td style="border:none; width:50%; text-align:center; vertical-align:top;">
+          <b>THƯ KÝ / BAN KIỂM PHIẾU</b><br/>
+          <i>(Ký, ghi rõ họ tên)</i>
+        </td>
+        <td style="border:none; width:50%; text-align:center; vertical-align:top;">
+          <b>CHỦ TỌA PHIÊN HỌP</b><br/>
+          <i>(Ký, ghi rõ họ tên)</i>
+        </td>
+      </tr>
+    </table>
+  `;
+}
+
+function exportPollResultDoc() {
+  if (!selectedMeetingId) return alert('Vui lòng chọn một phiên họp!');
+  const { mtg, rows } = buildPollResultRows();
+  const contentHtml = buildPollResultTableHtml(mtg, rows);
+
+  const html = `
+    <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+    <head>
+      <meta charset='utf-8'>
+      <title>Kết quả biểu quyết các chỉ tiêu, nhiệm vụ</title>
+      <style>
+        @page { size: A4 landscape; margin: 1.5cm 1.5cm 1.5cm 1.5cm; }
+        body { font-family: "Times New Roman", serif; font-size: 12.5pt; color: #000; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { border: 1px solid #000; padding: 6px 8px; vertical-align: middle; }
+      </style>
+    </head>
+    <body>
+      ${contentHtml}
+    </body>
+    </html>
+  `;
+
+  const blob = new Blob(['﻿', html], { type: 'application/msword' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `KetQuaBieuQuyet_${mtg.MeetingID || 'PhienHop'}.doc`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportPollResultExcel() {
+  if (!selectedMeetingId) return alert('Vui lòng chọn một phiên họp!');
+  const { mtg, rows } = buildPollResultRows();
+  const contentHtml = buildPollResultTableHtml(mtg, rows);
+
+  const excelHtml = `
+    <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+    <head>
+      <meta charset="utf-8">
+      <style>
+        body { font-family: "Times New Roman", serif; font-size: 12pt; }
+        table { border-collapse: collapse; width: 100%; }
+        th, td { border: 1px solid #000; padding: 6px; vertical-align: middle; }
+      </style>
+    </head>
+    <body>
+      ${contentHtml}
+    </body>
+    </html>
+  `;
+
+  const blob = new Blob(['﻿', excelHtml], { type: 'application/vnd.ms-excel' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `KetQuaBieuQuyet_${mtg.MeetingID || 'PhienHop'}.xls`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function printPollResultReport() {
+  if (!selectedMeetingId) return alert('Vui lòng chọn một phiên họp!');
+  const { mtg, rows } = buildPollResultRows();
+  const contentHtml = buildPollResultTableHtml(mtg, rows);
+
+  const win = window.open('', '_blank');
+  win.document.write(`
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <title>Kết quả biểu quyết các chỉ tiêu, nhiệm vụ</title>
+      <style>
+        @page { size: A4 landscape; margin: 15mm; }
+        body { font-family: "Times New Roman", serif; font-size: 12.5pt; padding: 20px; color: #000; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { border: 1px solid #000; padding: 6px 8px; vertical-align: middle; }
+      </style>
+    </head>
+    <body>
+      ${contentHtml}
+      <script>window.onload = () => { window.print(); };<\/script>
+    </body>
+    </html>
   `);
   win.document.close();
 }
