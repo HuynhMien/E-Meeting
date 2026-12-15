@@ -932,7 +932,7 @@ function renderPolls(meetingId) {
 
       const statsRightHtml = canViewResults
         ? `<span class="small fw-bold">${count} phiếu (${pct}%)</span>`
-        : `<span class="badge bg-light text-muted border">${isMyChoice ? 'Đã ghi nhận phiếu của bạn' : 'Kết quả được ẩn với đại biểu'}</span>`;
+        : `<span class="badge bg-light text-muted border">${isMyChoice ? 'Đã ghi nhận phiếu của bạn' : 'Kết quả'}</span>`;
 
       const progressBarHtml = canViewResults ? `
         <div class="progress mt-2" style="height: 8px;">
