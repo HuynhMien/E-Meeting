@@ -188,7 +188,7 @@
 
                       <div id="exportControls" class="border-top pt-2 mt-2 d-none">
                         <div class="small fw-bold text-muted mb-1"><i class="bi bi-download"></i> Xuất mẫu báo cáo tổng hợp:</div>
-                        <div class="d-flex gap-1 flex-wrap">
+                        <div class="d-flex gap-1 flex-wrap mb-2">
                           <button onclick="exportSynthesisDoc()" class="btn btn-sm btn-outline-primary flex-fill">
                             <i class="bi bi-file-earmark-word"></i> Mẫu Word (.doc)
                           </button>
@@ -196,6 +196,19 @@
                             <i class="bi bi-file-earmark-excel"></i> Bảng Excel (.xls)
                           </button>
                           <button onclick="printSynthesisReport()" class="btn btn-sm btn-outline-dark flex-fill">
+                            <i class="bi bi-printer"></i> In / PDF
+                          </button>
+                        </div>
+
+                        <div class="small fw-bold text-muted mb-1 pt-2 border-top"><i class="bi bi-bar-chart-line"></i> Xuất mẫu báo cáo kết quả biểu quyết:</div>
+                        <div class="d-flex gap-1 flex-wrap">
+                          <button onclick="exportPollResultDoc()" class="btn btn-sm btn-outline-primary flex-fill">
+                            <i class="bi bi-file-earmark-word"></i> Mẫu Word (.doc)
+                          </button>
+                          <button onclick="exportPollResultExcel()" class="btn btn-sm btn-outline-success flex-fill">
+                            <i class="bi bi-file-earmark-excel"></i> Bảng Excel (.xls)
+                          </button>
+                          <button onclick="printPollResultReport()" class="btn btn-sm btn-outline-dark flex-fill">
                             <i class="bi bi-printer"></i> In / PDF
                           </button>
                         </div>
@@ -208,13 +221,27 @@
 
             <!-- TAB 3: BIỂU QUYẾT -->
             <div class="tab-pane fade" id="tabPolls">
-              <div class="mb-3 d-flex justify-content-end gap-2 flex-wrap">
-                <button id="btnCloseAllPolls" onclick="closeAllMeetingPolls()" class="btn btn-sm btn-danger d-none">
-                  <i class="bi bi-stop-circle"></i> Kết thúc tất cả biểu quyết
-                </button>
-                <button id="btnAddPoll" class="btn btn-sm btn-primary d-none" data-bs-toggle="modal" data-bs-target="#modalPoll">
-                  <i class="bi bi-plus-circle"></i> Tạo nội dung biểu quyết
-                </button>
+              <div class="mb-3 d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                <div id="pollExportControls" class="d-flex align-items-center gap-1 flex-wrap d-none">
+                  <span class="small fw-bold text-muted me-1"><i class="bi bi-download"></i> Xuất kết quả biểu quyết:</span>
+                  <button onclick="exportPollResultDoc()" class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-file-earmark-word"></i> Mẫu Word (.doc)
+                  </button>
+                  <button onclick="exportPollResultExcel()" class="btn btn-sm btn-outline-success">
+                    <i class="bi bi-file-earmark-excel"></i> Bảng Excel (.xls)
+                  </button>
+                  <button onclick="printPollResultReport()" class="btn btn-sm btn-outline-dark">
+                    <i class="bi bi-printer"></i> In / PDF
+                  </button>
+                </div>
+                <div class="d-flex gap-2 flex-wrap ms-auto">
+                  <button id="btnCloseAllPolls" onclick="closeAllMeetingPolls()" class="btn btn-sm btn-danger d-none">
+                    <i class="bi bi-stop-circle"></i> Kết thúc tất cả biểu quyết
+                  </button>
+                  <button id="btnAddPoll" class="btn btn-sm btn-primary d-none" data-bs-toggle="modal" data-bs-target="#modalPoll">
+                    <i class="bi bi-plus-circle"></i> Tạo nội dung biểu quyết
+                  </button>
+                </div>
               </div>
               <div id="pollList"></div>
             </div>
@@ -413,7 +440,7 @@
           <div class="form-check form-switch">
             <input class="form-check-input" type="checkbox" id="pAllowOtherDetail" checked onchange="toggleOtherDetailField()">
             <label class="form-check-label fw-semibold small" for="pAllowOtherDetail">
-              Cho phép nhập nội dung chi tiết cho phương án <strong>Ý kiến khác</strong>
+              Cho phép nhập nội dung chi tiết cho phương án <strong>Ý KIẾN KHÁC</strong>
             </label>
           </div>
           <div id="otherDetailWrap" class="mt-2">
