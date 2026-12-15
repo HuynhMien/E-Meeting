@@ -10,20 +10,21 @@
 </head>
 <body>
 
+<!-- MÀN HÌNH ĐĂNG NHẬP -->
 <div id="loginScreen" class="container">
   <div class="card shadow login-box">
     <div class="card-body p-4">
       <div class="text-center mb-4">
         <i class="bi bi-tablet-landscape text-primary" style="font-size: 3rem;"></i>
         <h4 class="mt-2 fw-bold">PHÒNG HỌP KHÔNG GIẤY</h4>
-        <p class="text-muted small">Hệ thống quản lý họp & biểu quyết điện tử</p>
+        <p class="text-muted small">Quản lý phiên họp, tài liệu đa định dạng, thảo luận & biểu quyết</p>
       </div>
       <div id="apiWarning" class="alert alert-warning small d-none">
-        Chưa cấu hình <code>APPS_SCRIPT_URL</code> trong file <code>config.js</code> hoặc giao diện.
+        Chưa cấu hình <code>APPS_SCRIPT_URL</code> trong file <code>config.js</code>.
       </div>
       <div class="mb-3">
         <label class="form-label">Tên đăng nhập</label>
-        <input type="text" id="username" class="form-control" placeholder="VD: admin, thuky hoặc daibieu1">
+        <input type="text" id="username" class="form-control" placeholder="admin / chutoa / thuky / daibieu1">
       </div>
       <div class="mb-3">
         <label class="form-label">Mật khẩu</label>
@@ -37,16 +38,20 @@
   </div>
 </div>
 
+<!-- MÀN HÌNH CHÍNH -->
 <div id="appScreen" class="d-none">
   <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm">
     <div class="container-fluid">
       <a class="navbar-brand fw-bold" href="#"><i class="bi bi-laptop"></i> e-CABINET</a>
-      <div class="d-flex align-items-center text-white">
-        <span class="me-3 small">
+      <div class="d-flex align-items-center text-white flex-wrap gap-2">
+        <span class="small">
           <i class="bi bi-person-circle"></i> <strong id="lblFullName"></strong>
           (<span id="lblRole" class="badge bg-warning text-dark"></span>)
         </span>
-        <button onclick="refreshData()" class="btn btn-sm btn-outline-light me-2" title="Làm mới dữ liệu">
+        <button id="btnManageUsers" onclick="openUserModal()" class="btn btn-sm btn-light text-primary fw-bold d-none">
+          <i class="bi bi-people-fill"></i> Quản lý User & Phân quyền
+        </button>
+        <button onclick="refreshData()" class="btn btn-sm btn-outline-light" title="Làm mới dữ liệu">
           <i class="bi bi-arrow-clockwise"></i>
         </button>
         <button onclick="logout()" class="btn btn-sm btn-danger">Thoát</button>
@@ -56,6 +61,7 @@
 
   <div class="container-fluid mt-3">
     <div class="row">
+      <!-- CỘT TRÁI: PHIÊN HỌP -->
       <div class="col-md-4 col-lg-3 mb-3">
         <div class="d-flex justify-content-between align-items-center mb-2">
           <h6 class="fw-bold mb-0"><i class="bi bi-calendar-event"></i> Danh sách phiên họp</h6>
@@ -66,6 +72,7 @@
         <div id="meetingList"></div>
       </div>
 
+      <!-- CỘT PHẢI: CHI TIẾT -->
       <div class="col-md-8 col-lg-9">
         <div id="emptyState" class="card p-5 text-center text-muted">
           <i class="bi bi-hand-index-thumb" style="font-size: 2.5rem;"></i>
@@ -91,12 +98,12 @@
           <ul class="nav nav-tabs mb-3" id="meetingTabs">
             <li class="nav-item">
               <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabDocs">
-                <i class="bi bi-file-earmark-pdf"></i> Tài liệu họp (<span id="cntDocs">0</span>)
+                <i class="bi bi-folder2-open"></i> Tài liệu họp (<span id="cntDocs">0</span>)
               </button>
             </li>
             <li class="nav-item">
               <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabOpinions">
-                <i class="bi bi-chat-dots"></i> Ý kiến & Tổng hợp (<span id="cntOpinions">0</span>)
+                <i class="bi bi-chat-dots"></i> Ý kiến, Phản hồi & Tổng hợp (<span id="cntOpinions">0</span>)
               </button>
             </li>
             <li class="nav-item">
@@ -107,21 +114,29 @@
           </ul>
 
           <div class="tab-content">
+            <!-- TAB 1: TÀI LIỆU ĐA ĐỊNH DẠNG & LINK GOOGLE DRIVE -->
             <div class="tab-pane fade show active" id="tabDocs">
-              <div class="mb-3 text-end">
-                <button id="btnAddDoc" class="btn btn-sm btn-primary d-none" data-bs-toggle="modal" data-bs-target="#modalDoc">
-                  <i class="bi bi-upload"></i> Thêm link tài liệu
+              <div id="staffDocActions" class="mb-3 d-flex justify-content-end gap-2 flex-wrap d-none">
+                <button onclick="openUploadDocModal()" class="btn btn-sm btn-success">
+                  <i class="bi bi-cloud-upload"></i> Tải file lên (PDF, Office, Ảnh, Tài liệu)
+                </button>
+                <button onclick="openAddDriveLinkModal()" class="btn btn-sm btn-outline-primary">
+                  <i class="bi bi-google"></i> Gắn link Google Drive
                 </button>
               </div>
               <div id="docList" class="list-group"></div>
             </div>
 
+            <!-- TAB 2: Ý KIẾN, CHỦ TỌA PHẢN HỒI & THƯ KÝ TỔNG HỢP -->
             <div class="tab-pane fade" id="tabOpinions">
               <div class="row">
                 <div class="col-md-7">
                   <div class="card p-3 mb-3">
-                    <label class="form-label fw-bold">Gửi ý kiến tham gia thảo luận</label>
-                    <textarea id="txtOpinion" class="form-control mb-2" rows="2" placeholder="Nhập nội dung ý kiến của đại biểu..."></textarea>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="form-label fw-bold mb-0">Gửi ý kiến tham gia thảo luận</label>
+                      <span id="opinionPrivacyBadge" class="badge bg-info text-dark"></span>
+                    </div>
+                    <textarea id="txtOpinion" class="form-control mb-2" rows="2" placeholder="Nhập nội dung ý kiến của bạn..."></textarea>
                     <div class="text-end">
                       <button onclick="sendOpinion()" class="btn btn-primary btn-sm">
                         <i class="bi bi-send"></i> Gửi ý kiến
@@ -132,19 +147,39 @@
                 </div>
 
                 <div class="col-md-5">
-                  <div class="card border-warning">
-                    <div class="card-header bg-warning text-dark fw-bold">
-                      <i class="bi bi-journal-check"></i> Kết luận / Tổng hợp ý kiến
+                  <div class="card border-warning mb-3">
+                    <div class="card-header bg-warning text-dark fw-bold d-flex justify-content-between align-items-center">
+                      <span><i class="bi bi-journal-check"></i> Tổng hợp ý kiến & Kết luận</span>
                     </div>
                     <div class="card-body">
-                      <textarea id="txtSummary" class="form-control mb-2" rows="8" placeholder="Chưa có nội dung tổng hợp..."></textarea>
+                      <textarea id="txtSummary" class="form-control mb-2" rows="9" placeholder="Chưa có nội dung tổng hợp..."></textarea>
                       <div id="adminSummaryControls" class="d-none">
-                        <button onclick="autoDraftSummary()" class="btn btn-outline-secondary btn-sm mb-2 w-100">
-                          <i class="bi bi-magic"></i> Gom nhanh các ý kiến mới
-                        </button>
-                        <button onclick="saveSummary()" class="btn btn-warning btn-sm w-100 fw-bold">
+                        <div class="btn-group w-100 mb-2">
+                          <button onclick="autoDraftSummary('NEW')" class="btn btn-outline-secondary btn-sm">
+                            <i class="bi bi-magic"></i> Gom ý kiến mới
+                          </button>
+                          <button onclick="autoDraftSummary('ALL')" class="btn btn-outline-primary btn-sm">
+                            <i class="bi bi-list-check"></i> Tổng hợp toàn bộ + Phản hồi
+                          </button>
+                        </div>
+                        <button onclick="saveSummary()" class="btn btn-warning btn-sm w-100 fw-bold mb-2">
                           <i class="bi bi-save"></i> Lưu & Công bố tổng hợp
                         </button>
+                      </div>
+
+                      <div id="exportControls" class="border-top pt-2 mt-2 d-none">
+                        <div class="small fw-bold text-muted mb-1"><i class="bi bi-download"></i> Xuất mẫu báo cáo tổng hợp:</div>
+                        <div class="d-flex gap-1 flex-wrap">
+                          <button onclick="exportSynthesisDoc()" class="btn btn-sm btn-outline-primary flex-fill">
+                            <i class="bi bi-file-earmark-word"></i> Mẫu Word (.doc)
+                          </button>
+                          <button onclick="exportSynthesisExcel()" class="btn btn-sm btn-outline-success flex-fill">
+                            <i class="bi bi-file-earmark-excel"></i> Bảng Excel (.xls)
+                          </button>
+                          <button onclick="printSynthesisReport()" class="btn btn-sm btn-outline-dark flex-fill">
+                            <i class="bi bi-printer"></i> In / PDF
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -152,6 +187,7 @@
               </div>
             </div>
 
+            <!-- TAB 3: BIỂU QUYẾT -->
             <div class="tab-pane fade" id="tabPolls">
               <div class="mb-3 text-end">
                 <button id="btnAddPoll" class="btn btn-sm btn-primary d-none" data-bs-toggle="modal" data-bs-target="#modalPoll">
@@ -167,15 +203,166 @@
   </div>
 </div>
 
-<!-- Modals -->
+<!-- MODAL TẢI TRỰC TIẾP ĐA ĐỊNH DẠNG (PDF, OFFICE, ẢNH, TÀI LIỆU) -->
+<div class="modal fade" id="modalUploadDoc" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header bg-success text-white">
+        <h5 class="modal-title"><i class="bi bi-cloud-upload"></i> Tải file tài liệu lên phiên họp</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div id="docDropZone" class="drop-zone mb-3" onclick="document.getElementById('docFileInput').click()">
+          <i class="bi bi-file-earmark-arrow-up text-success" style="font-size: 2rem;"></i>
+          <div class="fw-bold mt-1">Bấm chọn file hoặc kéo thả vào đây</div>
+          <div class="text-muted small mt-1">
+            Hỗ trợ: <strong>PDF</strong>, <strong>Word</strong> (.doc, .docx), <strong>Excel</strong> (.xls, .xlsx),
+            <strong>PowerPoint</strong> (.ppt, .pptx), <strong>Ảnh</strong> (.jpg, .png, .webp, .gif), <strong>TXT / CSV / RTF</strong> (Tối đa 15MB)
+          </div>
+          <input type="file" id="docFileInput" class="d-none"
+                 accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.bmp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/*"
+                 onchange="handleFilePicked(this)">
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-bold">Tên hiển thị tài liệu</label>
+          <input id="uDocTitle" class="form-control" placeholder="Tự động điền theo tên file hoặc nhập tên tờ trình...">
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-bold">Nhóm / Loại tài liệu</label>
+          <input id="uDocType" class="form-control" value="Tài liệu họp" placeholder="VD: Tờ trình, Báo cáo, Biểu đồ, Phụ lục ảnh">
+        </div>
+        <div id="uploadDocStatus" class="small text-muted mt-2"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+        <button onclick="submitUploadedDocument()" id="btnUploadDoc" class="btn btn-success">
+          <i class="bi bi-upload"></i> Tải lên & Lưu vào phòng họp
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL GẮN LINK GOOGLE DRIVE / TÀI LIỆU NGOÀI -->
+<div class="modal fade" id="modalDoc" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title"><i class="bi bi-google"></i> Gắn link Google Drive / Tài liệu họp</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-2">
+          <label class="form-label small fw-bold">Link Google Drive (File, Docs, Sheets, Slides, Thư mục) *</label>
+          <input id="dUrl" class="form-control" placeholder="https://drive.google.com/file/d/... hoặc https://docs.google.com/...">
+          <div class="form-text">Lưu ý: Đặt quyền chia sẻ trên Google Drive là <strong>Bất kỳ ai có đường liên kết đều có thể xem</strong> để đại biểu xem trực tiếp.</div>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-bold">Tên tài liệu / Tờ trình *</label>
+          <input id="dTitle" class="form-control" placeholder="VD: Tờ trình số 12/TTr-UBND hoặc Thư mục tài liệu kỳ họp">
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-bold">Loại tài liệu</label>
+          <input id="dType" class="form-control" value="Google Drive" placeholder="VD: Tờ trình, Dự thảo, Bảng số liệu">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+        <button onclick="saveDoc()" class="btn btn-primary">Lưu vào phòng họp</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL XEM NỘI DUNG FILE TRỰC TIẾP CHO ĐẠI BIỂU -->
+<div class="modal fade" id="modalViewDoc" tabindex="-1">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title fw-bold mb-0" id="viewDocTitle">Xem tài liệu</h5>
+          <small class="text-muted" id="viewDocMeta"></small>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <a id="viewDocExternalLink" href="#" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-box-arrow-up-right"></i> Mở tab mới / Tải về
+          </a>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+      </div>
+      <div class="modal-body" id="viewDocBody"></div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL QUẢN LÝ USER & PHÂN QUYỀN (CHỈ ADMIN) -->
+<div class="modal fade" id="modalUsers" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title"><i class="bi bi-people-fill"></i> Quản lý tài khoản & Phân quyền</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="card bg-light p-3 mb-3">
+          <h6 class="fw-bold mb-2">Tạo người dùng mới</h6>
+          <div class="row g-2">
+            <div class="col-md-3">
+              <input id="uNewUsername" class="form-control form-control-sm" placeholder="Tên đăng nhập *">
+            </div>
+            <div class="col-md-2">
+              <input id="uNewPassword" type="password" class="form-control form-control-sm" placeholder="Mật khẩu *">
+            </div>
+            <div class="col-md-3">
+              <input id="uNewFullName" class="form-control form-control-sm" placeholder="Họ và tên *">
+            </div>
+            <div class="col-md-2">
+              <input id="uNewDept" class="form-control form-control-sm" placeholder="Đơn vị/Phòng">
+            </div>
+            <div class="col-md-2">
+              <select id="uNewRole" class="form-select form-select-sm">
+                <option value="DAI_BIEU">Đại biểu (DAI_BIEU)</option>
+                <option value="CHU_TRI">Chủ tọa (CHU_TRI)</option>
+                <option value="THU_KY">Thư ký (THU_KY)</option>
+                <option value="ADMIN">Quản trị (ADMIN)</option>
+              </select>
+            </div>
+          </div>
+          <div class="text-end mt-2">
+            <button onclick="createNewUser()" class="btn btn-sm btn-success">
+              <i class="bi bi-person-plus"></i> Tạo tài khoản
+            </button>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered align-middle">
+            <thead class="table-secondary">
+              <tr>
+                <th>Tài khoản</th>
+                <th>Họ tên</th>
+                <th>Đơn vị</th>
+                <th>Vai trò (Phân quyền)</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="userTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL TẠO CUỘC HỌP -->
 <div class="modal fade" id="modalMeeting" tabindex="-1">
   <div class="modal-dialog">
     <div class="modal-content">
       <div class="modal-header"><h5 class="modal-title">Tạo phiên họp mới</h5></div>
       <div class="modal-body">
-        <input id="mTitle" class="form-control mb-2" placeholder="Tên cuộc họp (VD: Họp giao ban tháng 12)">
+        <input id="mTitle" class="form-control mb-2" placeholder="Tên cuộc họp">
         <input id="mTime" class="form-control mb-2" placeholder="Thời gian (VD: 08:30 - 15/12/2026)">
-        <input id="mLocation" class="form-control mb-2" placeholder="Địa điểm (VD: Phòng họp trực tuyến A1)">
+        <input id="mLocation" class="form-control mb-2" placeholder="Địa điểm">
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
@@ -185,30 +372,14 @@
   </div>
 </div>
 
-<div class="modal fade" id="modalDoc" tabindex="-1">
-  <div class="modal-dialog">
-    <div class="modal-content">
-      <div class="modal-header"><h5 class="modal-title">Thêm tài liệu cuộc họp</h5></div>
-      <div class="modal-body">
-        <input id="dTitle" class="form-control mb-2" placeholder="Tên tài liệu / Tờ trình">
-        <input id="dUrl" class="form-control mb-2" placeholder="Link Google Drive / PDF">
-        <input id="dType" class="form-control mb-2" placeholder="Loại tài liệu (VD: Tờ trình, Dự thảo Nghị quyết)">
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
-        <button onclick="saveDoc()" class="btn btn-primary">Thêm tài liệu</button>
-      </div>
-    </div>
-  </div>
-</div>
-
+<!-- MODAL TẠO BIỂU QUYẾT -->
 <div class="modal fade" id="modalPoll" tabindex="-1">
   <div class="modal-dialog">
     <div class="modal-content">
       <div class="modal-header"><h5 class="modal-title">Tạo nội dung biểu quyết</h5></div>
       <div class="modal-body">
         <label class="form-label">Nội dung biểu quyết</label>
-        <textarea id="pQuestion" class="form-control mb-2" rows="2" placeholder="VD: Thông qua Dự thảo Kế hoạch năm 2027?"></textarea>
+        <textarea id="pQuestion" class="form-control mb-2" rows="2" placeholder="VD: Thông qua Dự thảo Kế hoạch?"></textarea>
         <label class="form-label">Các phương án (cách nhau bởi dấu phẩy)</label>
         <input id="pOptions" class="form-control" value="Tán thành, Không tán thành, Ý kiến khác">
       </div>
