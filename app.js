@@ -856,9 +856,9 @@ function buildPollResultRows() {
       const parsed = parseStoredOption(v.SelectedOption);
       const norm = parsed.baseOpt.trim().toLowerCase();
 
-      if (norm.includes('không tán thành') || norm.includes('không đồng ý')) {
+      if (norm.includes('không đồng ý') || norm.includes('không đồng ý')) {
         disagreeCount++;
-      } else if (norm.includes('tán thành') || norm.includes('đồng ý')) {
+      } else if (norm.includes('đồng ý') || norm.includes('đồng ý')) {
         agreeCount++;
       } else if (isOtherOption(parsed.baseOpt)) {
         otherCount++;
