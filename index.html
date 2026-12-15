@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bệnh viện ĐKKV Hồng Ngự - Phòng họp không giấy</title>
+  <title>Phòng họp không giấy - e-Cabinet</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
   <link href="style.css" rel="stylesheet">
@@ -16,8 +16,8 @@
     <div class="card-body p-4">
       <div class="text-center mb-4">
         <i class="bi bi-tablet-landscape text-primary" style="font-size: 3rem;"></i>
-        <h4 class="mt-2 fw-bold">PHÒNG HỌP KHÔNG GIẤY</h4>
-        <p class="text-muted small"> Thảo luận & biểu quyết</p>
+        <h4 class="mt-2 fw-bold">BỆNH VIỆN ĐKKV HỒNG NGỰ - PHÒNG HỌP KHÔNG GIẤY</h4>
+        <p class="text-muted small">Quản lý phiên họp, thảo luận & biểu quyết</p>
       </div>
       <div id="apiWarning" class="alert alert-warning small d-none">
         Chưa cấu hình <code>APPS_SCRIPT_URL</code> trong file <code>config.js</code>.
@@ -42,7 +42,7 @@
 <div id="appScreen" class="d-none">
   <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm">
     <div class="container-fluid">
-      <a class="navbar-brand fw-bold" href="#"><i class="bi bi-laptop"></i> Bệnh viện ĐKKV Hồng Ngự - Phòng họp không giấy</a>
+      <a class="navbar-brand fw-bold" href="#"><i class="bi bi-laptop"></i> BỆNH VIỆN ĐKKV HỒNG NGỰ - EMEETING</a>
       <div class="d-flex align-items-center text-white flex-wrap gap-2">
         <span class="small">
           <i class="bi bi-person-circle"></i> <strong id="lblFullName"></strong>
@@ -189,7 +189,10 @@
 
             <!-- TAB 3: BIỂU QUYẾT -->
             <div class="tab-pane fade" id="tabPolls">
-              <div class="mb-3 text-end">
+              <div class="mb-3 d-flex justify-content-end gap-2 flex-wrap">
+                <button id="btnCloseAllPolls" onclick="closeAllMeetingPolls()" class="btn btn-sm btn-danger d-none">
+                  <i class="bi bi-stop-circle"></i> Kết thúc tất cả biểu quyết
+                </button>
                 <button id="btnAddPoll" class="btn btn-sm btn-primary d-none" data-bs-toggle="modal" data-bs-target="#modalPoll">
                   <i class="bi bi-plus-circle"></i> Tạo nội dung biểu quyết
                 </button>
