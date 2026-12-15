@@ -1,17 +1,54 @@
 const CFG = window.ECABINET_CONFIG || {};
 const APPS_SCRIPT_URL = CFG.APPS_SCRIPT_URL || '';
 const POLL_INTERVAL_MS = CFG.POLL_INTERVAL_MS || 15000;
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15MB
+
+const ALLOWED_EXTENSIONS = [
+  '.pdf',
+  '.doc', '.docx',
+  '.xls', '.xlsx',
+  '.ppt', '.pptx',
+  '.odt', '.ods', '.odp', '.rtf', '.txt', '.csv',
+  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'
+];
 
 let currentUser = null;
 let appData = { meetings: [], documents: [], opinions: [], polls: [], votes: [] };
 let selectedMeetingId = null;
-const ADMIN_ROLES = ['ADMIN', 'CHU_TRI', 'THU_KY'];
+let pickedFilePayload = null;
+
+const STAFF_ROLES = ['ADMIN', 'CHU_TRI', 'THU_KY'];
+const CHAIR_ROLES = ['ADMIN', 'CHU_TRI'];
 
 window.addEventListener('DOMContentLoaded', () => {
   if (!APPS_SCRIPT_URL || APPS_SCRIPT_URL.includes('YOUR_DEPLOYMENT_ID')) {
     document.getElementById('apiWarning').classList.remove('d-none');
   }
+  setupDragAndDrop();
 });
+
+function setupDragAndDrop() {
+  const dropZone = document.getElementById('docDropZone');
+  if (!dropZone) return;
+  ['dragenter', 'dragover'].forEach(evt => {
+    dropZone.addEventListener(evt, e => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach(evt => {
+    dropZone.addEventListener(evt, e => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+    });
+  });
+  dropZone.addEventListener('drop', e => {
+    const files = e.dataTransfer && e.dataTransfer.files;
+    if (files && files.length > 0) {
+      processSelectedFile(files[0]);
+    }
+  });
+}
 
 async function callApi(action, payload = {}) {
   const res = await fetch(APPS_SCRIPT_URL, {
@@ -52,13 +89,20 @@ function initApp() {
   document.getElementById('lblFullName').innerText = currentUser.FullName;
   document.getElementById('lblRole').innerText = currentUser.Role;
 
-  if (ADMIN_ROLES.includes(currentUser.Role)) {
+  if (currentUser.Role === 'ADMIN') {
+    document.getElementById('btnManageUsers').classList.remove('d-none');
+  }
+
+  if (STAFF_ROLES.includes(currentUser.Role)) {
     document.getElementById('btnNewMeeting').classList.remove('d-none');
-    document.getElementById('btnAddDoc').classList.remove('d-none');
+    document.getElementById('staffDocActions').classList.remove('d-none');
     document.getElementById('btnAddPoll').classList.remove('d-none');
     document.getElementById('adminSummaryControls').classList.remove('d-none');
+    document.getElementById('exportControls').classList.remove('d-none');
+    document.getElementById('opinionPrivacyBadge').innerText = 'Chế độ điều hành: Xem toàn bộ ý kiến';
   } else {
     document.getElementById('txtSummary').readOnly = true;
+    document.getElementById('opinionPrivacyBadge').innerText = 'Chế độ đại biểu: Chỉ hiển thị ý kiến của bạn';
   }
 
   refreshData();
@@ -69,9 +113,85 @@ function logout() {
   location.reload();
 }
 
+// ==========================================
+// 1. QUẢN LÝ USER & PHÂN QUYỀN (ADMIN)
+// ==========================================
+async function openUserModal() {
+  const modal = new bootstrap.Modal(document.getElementById('modalUsers'));
+  modal.show();
+  await loadUsersTable();
+}
+
+async function loadUsersTable() {
+  const tbody = document.getElementById('userTableBody');
+  tbody.innerHTML = '<tr><td colspan="5" class="text-center">Đang tải danh sách...</td></tr>';
+  const res = await callApi('getUsers', { userRole: currentUser.Role });
+  if (!res.success) {
+    tbody.innerHTML = `<tr><td colspan="5" class="text-danger">${res.message}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = res.users.map(u => `
+    <tr>
+      <td><strong>${u.Username}</strong></td>
+      <td>${u.FullName}</td>
+      <td>${u.Department || '-'}</td>
+      <td>
+        <select class="form-select form-select-sm" onchange="changeUserRoleStatus('${u.UserID}', this.value, null)">
+          <option value="DAI_BIEU" ${u.Role === 'DAI_BIEU' ? 'selected' : ''}>DAI_BIEU (Đại biểu)</option>
+          <option value="CHU_TRI" ${u.Role === 'CHU_TRI' ? 'selected' : ''}>CHU_TRI (Chủ tọa)</option>
+          <option value="THU_KY" ${u.Role === 'THU_KY' ? 'selected' : ''}>THU_KY (Thư ký)</option>
+          <option value="ADMIN" ${u.Role === 'ADMIN' ? 'selected' : ''}>ADMIN (Quản trị)</option>
+        </select>
+      </td>
+      <td>
+        <select class="form-select form-select-sm ${u.Status === 'ACTIVE' ? 'text-success' : 'text-danger'}"
+                onchange="changeUserRoleStatus('${u.UserID}', null, this.value)">
+          <option value="ACTIVE" ${u.Status === 'ACTIVE' ? 'selected' : ''}>ACTIVE (Hoạt động)</option>
+          <option value="LOCKED" ${u.Status === 'LOCKED' ? 'selected' : ''}>LOCKED (Khóa)</option>
+        </select>
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function createNewUser() {
+  const payload = {
+    username: document.getElementById('uNewUsername').value,
+    password: document.getElementById('uNewPassword').value,
+    fullName: document.getElementById('uNewFullName').value,
+    department: document.getElementById('uNewDept').value,
+    role: document.getElementById('uNewRole').value,
+    actorRole: currentUser.Role
+  };
+  const res = await callApi('createUser', payload);
+  if (!res.success) return alert(res.message);
+  document.getElementById('uNewUsername').value = '';
+  document.getElementById('uNewPassword').value = '';
+  document.getElementById('uNewFullName').value = '';
+  document.getElementById('uNewDept').value = '';
+  await loadUsersTable();
+}
+
+async function changeUserRoleStatus(targetUserId, role, status) {
+  const res = await callApi('updateUserRoleStatus', {
+    targetUserId,
+    role,
+    status,
+    actorRole: currentUser.Role
+  });
+  if (!res.success) alert(res.message);
+  await loadUsersTable();
+}
+
+// ==========================================
+// 2. DASHBOARD & PHIÊN HỌP
+// ==========================================
 async function refreshData() {
   if (!currentUser) return;
-  const data = await callApi('getDashboard', { userId: currentUser.UserID });
+  const data = await callApi('getDashboard', {
+    userId: currentUser.UserID,
+    userRole: currentUser.Role
+  });
   if (!data.success) return;
   appData = data;
   renderMeetings();
@@ -115,48 +235,306 @@ function selectMeeting(meetingId) {
   renderPolls(meetingId);
 }
 
+// ==========================================
+// 3. TÀI LIỆU ĐA ĐỊNH DẠNG (PDF, OFFICE, ẢNH, TÀI LIỆU) & LINK GOOGLE DRIVE
+// ==========================================
+function extractDriveFileId(url) {
+  if (!url) return '';
+  const s = String(url).trim();
+  const m1 = s.match(/\/(?:file\/d|document\/d|spreadsheets\/d|presentation\/d|d)\/([a-zA-Z0-9_-]+)/);
+  if (m1 && m1[1]) return m1[1];
+  const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (m2 && m2[1]) return m2[1];
+  return '';
+}
+
+function detectFileCategory(doc) {
+  const raw = [
+    doc.OriginalFileName || '',
+    doc.Title || '',
+    doc.FileUrl || '',
+    doc.DocType || '',
+    doc.MimeType || ''
+  ].join(' ').toLowerCase();
+
+  if (raw.includes('image/') || /\.(jpg|jpeg|png|gif|webp|bmp)(|$|\?)/.test(raw)) return 'IMAGE';
+  if (raw.includes('application/pdf') || /\.pdf(|$|\?)/.test(raw)) return 'PDF';
+  if (raw.includes('wordprocessingml') || raw.includes('msword') || /\.(doc|docx|odt|rtf)(|$|\?)/.test(raw) || raw.includes('docs.google.com/document')) return 'WORD';
+  if (raw.includes('spreadsheetml') || raw.includes('ms-excel') || /\.(xls|xlsx|ods|csv)(|$|\?)/.test(raw) || raw.includes('docs.google.com/spreadsheets')) return 'EXCEL';
+  if (raw.includes('presentationml') || raw.includes('ms-powerpoint') || /\.(ppt|pptx|odp)(|$|\?)/.test(raw) || raw.includes('docs.google.com/presentation')) return 'PPT';
+  if (raw.includes('drive.google.com/drive/folders/')) return 'FOLDER';
+  if (raw.includes('drive.google.com') || raw.includes('docs.google.com')) return 'DRIVE';
+  return 'OTHER';
+}
+
+function getFileIconHtml(category) {
+  switch (category) {
+    case 'PDF': return '<i class="bi bi-file-earmark-pdf-fill text-danger fs-5 me-2"></i>';
+    case 'WORD': return '<i class="bi bi-file-earmark-word-fill text-primary fs-5 me-2"></i>';
+    case 'EXCEL': return '<i class="bi bi-file-earmark-excel-fill text-success fs-5 me-2"></i>';
+    case 'PPT': return '<i class="bi bi-file-earmark-ppt-fill text-warning fs-5 me-2"></i>';
+    case 'IMAGE': return '<i class="bi bi-file-earmark-image-fill text-info fs-5 me-2"></i>';
+    case 'FOLDER': return '<i class="bi bi-folder-fill text-warning fs-5 me-2"></i>';
+    case 'DRIVE': return '<i class="bi bi-google text-primary fs-5 me-2"></i>';
+    default: return '<i class="bi bi-file-earmark-text-fill text-secondary fs-5 me-2"></i>';
+  }
+}
+
 function renderDocs(meetingId) {
   const docs = appData.documents.filter(d => d.MeetingID === meetingId);
   document.getElementById('cntDocs').innerText = docs.length;
-  document.getElementById('docList').innerHTML = docs.length ? docs.map(d => `
-    <a href="${d.FileUrl}" target="_blank" rel="noopener" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
-      <div>
-        <i class="bi bi-file-earmark-text text-danger me-2"></i>
-        <strong>${d.Title}</strong>
-        <span class="badge bg-secondary ms-2">${d.DocType}</span>
+  document.getElementById('docList').innerHTML = docs.length ? docs.map(d => {
+    const cat = detectFileCategory(d);
+    const iconHtml = getFileIconHtml(cat);
+    const subName = d.OriginalFileName && d.OriginalFileName !== d.Title
+      ? ` • Tệp gốc: <code>${d.OriginalFileName}</code>`
+      : '';
+
+    return `
+      <div class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+          ${iconHtml}
+          <strong>${d.Title}</strong>
+          <span class="badge bg-secondary ms-2">${d.DocType || cat}</span>
+          <div class="text-muted small ms-4">Cập nhật: ${d.UploadedAt || ''}${subName}</div>
+        </div>
+        <div class="d-flex gap-2">
+          <button onclick="openDocumentViewer('${d.DocID}')" class="btn btn-sm btn-primary">
+            <i class="bi bi-eye"></i> Xem nội dung
+          </button>
+          <a href="${d.FileUrl}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-box-arrow-up-right"></i> Mở gốc / Tải về
+          </a>
+        </div>
       </div>
-      <span class="btn btn-sm btn-outline-primary">Mở tài liệu <i class="bi bi-box-arrow-up-right"></i></span>
-    </a>
-  `).join('') : '<p class="text-muted small">Chưa có tài liệu cho phiên họp này.</p>';
+    `;
+  }).join('') : '<p class="text-muted small">Chưa có tài liệu cho phiên họp này.</p>';
+}
+
+function openUploadDocModal() {
+  pickedFilePayload = null;
+  document.getElementById('docFileInput').value = '';
+  document.getElementById('uDocTitle').value = '';
+  document.getElementById('uDocType').value = 'Tài liệu họp';
+  document.getElementById('uploadDocStatus').innerText = '';
+  new bootstrap.Modal(document.getElementById('modalUploadDoc')).show();
+}
+
+function handleFilePicked(input) {
+  const file = input.files && input.files[0];
+  if (file) processSelectedFile(file);
+}
+
+function processSelectedFile(file) {
+  pickedFilePayload = null;
+  const statusEl = document.getElementById('uploadDocStatus');
+  const lower = file.name.toLowerCase();
+  const matchedExt = ALLOWED_EXTENSIONS.find(ext => lower.endsWith(ext));
+
+  if (!matchedExt) {
+    statusEl.className = 'small text-danger mt-2';
+    statusEl.innerText = 'Định dạng không hỗ trợ! Chỉ nhận PDF, Word, Excel, PowerPoint, Ảnh, TXT, CSV, RTF.';
+    return;
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    statusEl.className = 'small text-danger mt-2';
+    statusEl.innerText = 'File vượt quá giới hạn 15MB!';
+    return;
+  }
+
+  const titleInput = document.getElementById('uDocTitle');
+  if (!titleInput.value.trim()) {
+    titleInput.value = file.name.replace(/\.[^/.]+$/, '');
+  }
+
+  statusEl.className = 'small text-info mt-2';
+  statusEl.innerText = 'Đang chuẩn bị dữ liệu file...';
+
+  const reader = new FileReader();
+  reader.onload = function () {
+    const dataUrl = String(reader.result || '');
+    const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+    pickedFilePayload = {
+      fileName: file.name,
+      mimeType: file.type || '',
+      base64Data: base64
+    };
+    statusEl.className = 'small text-success mt-2';
+    statusEl.innerText = `Đã sẵn sàng tải lên: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+  };
+  reader.readAsDataURL(file);
+}
+
+async function submitUploadedDocument() {
+  if (!selectedMeetingId) return alert('Vui lòng chọn một phiên họp trước!');
+  if (!pickedFilePayload || !pickedFilePayload.base64Data) {
+    return alert('Vui lòng chọn hoặc kéo thả file cần tải lên!');
+  }
+
+  const btn = document.getElementById('btnUploadDoc');
+  const statusEl = document.getElementById('uploadDocStatus');
+  btn.disabled = true;
+  statusEl.className = 'small text-primary mt-2';
+  statusEl.innerText = 'Đang tải file lên Google Drive và lưu vào phòng họp...';
+
+  try {
+    const res = await callApi('uploadDocumentFile', {
+      meetingId: selectedMeetingId,
+      title: document.getElementById('uDocTitle').value.trim(),
+      docType: document.getElementById('uDocType').value.trim(),
+      fileName: pickedFilePayload.fileName,
+      mimeType: pickedFilePayload.mimeType,
+      base64Data: pickedFilePayload.base64Data,
+      userRole: currentUser.Role
+    });
+
+    if (!res.success) {
+      statusEl.className = 'small text-danger mt-2';
+      statusEl.innerText = res.message || 'Tải file thất bại!';
+      return;
+    }
+
+    bootstrap.Modal.getInstance(document.getElementById('modalUploadDoc')).hide();
+    await refreshData();
+  } catch (err) {
+    statusEl.className = 'small text-danger mt-2';
+    statusEl.innerText = 'Lỗi khi tải file: ' + err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function openAddDriveLinkModal() {
+  document.getElementById('dUrl').value = '';
+  document.getElementById('dTitle').value = '';
+  document.getElementById('dType').value = 'Google Drive';
+  new bootstrap.Modal(document.getElementById('modalDoc')).show();
 }
 
 async function saveDoc() {
-  await callApi('addDocument', {
+  const fileUrl = document.getElementById('dUrl').value.trim();
+  const title = document.getElementById('dTitle').value.trim();
+  if (!fileUrl || !title) {
+    return alert('Vui lòng nhập đầy đủ Link Google Drive và Tên tài liệu!');
+  }
+  const res = await callApi('addDocument', {
     meetingId: selectedMeetingId,
-    title: document.getElementById('dTitle').value,
-    fileUrl: document.getElementById('dUrl').value,
-    docType: document.getElementById('dType').value,
+    title: title,
+    fileUrl: fileUrl,
+    docType: document.getElementById('dType').value.trim() || 'Google Drive',
     userRole: currentUser.Role
   });
+  if (!res.success) return alert(res.message);
   bootstrap.Modal.getInstance(document.getElementById('modalDoc')).hide();
   refreshData();
 }
 
-function renderOpinions(meetingId) {
-  const list = appData.opinions.filter(o => o.MeetingID === meetingId).reverse();
-  document.getElementById('cntOpinions').innerText = list.length;
-  document.getElementById('opinionList').innerHTML = list.map(o => `
-    <div class="opinion-item">
-      <div class="d-flex justify-content-between">
-        <strong class="text-primary small">${o.FullName}</strong>
-        <span class="badge ${o.Status === 'SYNTHESIZED' ? 'bg-success' : 'bg-secondary'}">
-          ${o.Status === 'SYNTHESIZED' ? 'Đã tổng hợp' : 'Mới'}
-        </span>
+function openDocumentViewer(docId) {
+  const doc = appData.documents.find(d => d.DocID === docId);
+  if (!doc) return;
+
+  document.getElementById('viewDocTitle').innerText = doc.Title || 'Tài liệu họp';
+  document.getElementById('viewDocMeta').innerText = `Loại: ${doc.DocType || ''} | Cập nhật: ${doc.UploadedAt || ''}`;
+  document.getElementById('viewDocExternalLink').href = doc.FileUrl || '#';
+
+  const bodyEl = document.getElementById('viewDocBody');
+  const cat = detectFileCategory(doc);
+  const fileId = doc.DriveFileId || extractDriveFileId(doc.FileUrl);
+  const previewUrl = doc.PreviewUrl || (fileId ? `https://drive.google.com/file/d/${fileId}/preview` : '');
+
+  new bootstrap.Modal(document.getElementById('modalViewDoc')).show();
+
+  // 1. Hiển thị ảnh trực tiếp sắc nét (nếu từ Drive dùng thumbnail/uc, nếu link ảnh trực tiếp dùng FileUrl)
+  if (cat === 'IMAGE') {
+    const imgSrc = fileId
+      ? `https://drive.google.com/thumbnail?id=${fileId}&sz=w2000`
+      : doc.FileUrl;
+    bodyEl.innerHTML = `
+      <div class="image-viewer-box">
+        <img src="${imgSrc}" alt="${doc.Title || 'Ảnh tài liệu'}"
+             onerror="this.onerror=null; this.parentElement.innerHTML='<iframe src=\'${previewUrl}\' class=\'doc-viewer-frame\' allow=\'autoplay\'></iframe>';">
       </div>
-      <div class="mt-1">${o.Content}</div>
-      <div class="text-muted text-end" style="font-size: 0.7rem;">${o.CreatedAt}</div>
+    `;
+    return;
+  }
+
+  // 2. Hiển thị qua Google Drive / Docs / Sheets / Slides Preview (hỗ trợ PDF, Word, Excel, PowerPoint, Text, Folder)
+  if (previewUrl) {
+    bodyEl.innerHTML = `<iframe src="${previewUrl}" class="doc-viewer-frame" allow="autoplay"></iframe>`;
+    return;
+  }
+
+  // 3. Link ngoài không thuộc Google Drive -> thử nhúng Google Docs Viewer hoặc iframe trực tiếp
+  if (doc.FileUrl) {
+    const gviewUrl = `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(doc.FileUrl)}`;
+    bodyEl.innerHTML = `<iframe src="${gviewUrl}" class="doc-viewer-frame"></iframe>`;
+    return;
+  }
+
+  bodyEl.innerHTML = `
+    <div class="alert alert-info">
+      Không thể nhúng trực tiếp liên kết này. Bấm <strong>Mở tab mới / Tải về</strong> ở góc trên để xem tài liệu.
     </div>
-  `).join('');
+  `;
+}
+
+// ==========================================
+// 4. Ý KIẾN (RIÊNG TƯ THEO USER), CHỦ TỌA PHẢN HỒI & THƯ KÝ TỔNG HỢP
+// ==========================================
+function renderOpinions(meetingId) {
+  const list = appData.opinions
+    .filter(o => o.MeetingID === meetingId && (STAFF_ROLES.includes(currentUser.Role) || String(o.UserID) === String(currentUser.UserID)))
+    .reverse();
+
+  document.getElementById('cntOpinions').innerText = list.length;
+
+  if (!list.length) {
+    document.getElementById('opinionList').innerHTML = '<div class="text-muted small">Chưa có ý kiến nào được ghi nhận.</div>';
+    return;
+  }
+
+  document.getElementById('opinionList').innerHTML = list.map(o => {
+    const replyBlock = o.ChairReply ? `
+      <div class="chair-reply-box">
+        <div class="small fw-bold text-primary">
+          <i class="bi bi-reply-fill"></i> Phản hồi của Chủ tọa (${o.RepliedBy || 'Chủ tọa'}):
+        </div>
+        <div class="small mt-1">${o.ChairReply}</div>
+        <div class="text-muted text-end" style="font-size: 0.68rem;">${o.RepliedAt || ''}</div>
+      </div>
+    ` : '';
+
+    const chairReplyForm = CHAIR_ROLES.includes(currentUser.Role) ? `
+      <div class="mt-2 pt-2 border-top">
+        <div class="input-group input-group-sm">
+          <input type="text" id="replyInput_${o.OpinionID}" class="form-control" 
+                 placeholder="Nhập nội dung Chủ tọa phản hồi cho Đ/c ${o.FullName}..."
+                 value="${o.ChairReply ? String(o.ChairReply).replace(/"/g, '&quot;') : ''}">
+          <button onclick="sendChairReply('${o.OpinionID}')" class="btn btn-outline-primary">
+            <i class="bi bi-chat-left-text"></i> Phản hồi
+          </button>
+        </div>
+      </div>
+    ` : '';
+
+    return `
+      <div class="opinion-item shadow-sm">
+        <div class="d-flex justify-content-between align-items-center">
+          <div>
+            <strong class="text-primary small">${o.FullName}</strong>
+            ${o.Department ? `<span class="text-muted small">(${o.Department})</span>` : ''}
+          </div>
+          <span class="badge ${o.Status === 'SYNTHESIZED' ? 'bg-success' : 'bg-secondary'}">
+            ${o.Status === 'SYNTHESIZED' ? 'Đã tổng hợp' : 'Mới'}
+          </span>
+        </div>
+        <div class="mt-1">${o.Content}</div>
+        <div class="text-muted text-end" style="font-size: 0.7rem;">Gửi lúc: ${o.CreatedAt}</div>
+        ${replyBlock}
+        ${chairReplyForm}
+      </div>
+    `;
+  }).join('');
 }
 
 async function sendOpinion() {
@@ -166,18 +544,55 @@ async function sendOpinion() {
     meetingId: selectedMeetingId,
     userId: currentUser.UserID,
     fullName: currentUser.FullName,
+    department: currentUser.Department || '',
     content
   });
   document.getElementById('txtOpinion').value = '';
   refreshData();
 }
 
-function autoDraftSummary() {
-  const newOpinions = appData.opinions.filter(o => o.MeetingID === selectedMeetingId && o.Status === 'NEW');
-  if (!newOpinions.length) return alert('Không có ý kiến mới nào cần gom!');
-  const draft = newOpinions.map(o => `- Đ/c ${o.FullName}: ${o.Content}`).join('\n');
+async function sendChairReply(opinionId) {
+  const input = document.getElementById('replyInput_' + opinionId);
+  const replyText = input ? input.value.trim() : '';
+  if (!replyText) return alert('Vui lòng nhập nội dung phản hồi!');
+  const res = await callApi('replyOpinion', {
+    opinionId,
+    chairReply: replyText,
+    repliedBy: currentUser.FullName,
+    userRole: currentUser.Role
+  });
+  if (!res.success) return alert(res.message);
+  refreshData();
+}
+
+function autoDraftSummary(mode) {
+  const meetingOpinions = appData.opinions.filter(o => o.MeetingID === selectedMeetingId);
+  const targetList = mode === 'NEW'
+    ? meetingOpinions.filter(o => o.Status === 'NEW')
+    : meetingOpinions;
+
+  if (!targetList.length) {
+    return alert(mode === 'NEW' ? 'Không có ý kiến mới nào cần gom!' : 'Chưa có ý kiến nào trong phiên họp!');
+  }
+
+  const draft = targetList.map((o, idx) => {
+    let line = `${idx + 1}. Đ/c ${o.FullName}${o.Department ? ' (' + o.Department + ')' : ''}: ${o.Content}`;
+    if (o.ChairReply) {
+      line += `
+   -> Chủ tọa kết luận/phản hồi: ${o.ChairReply}`;
+    }
+    return line;
+  }).join('
+');
+
   const box = document.getElementById('txtSummary');
-  box.value = (box.value ? box.value + '\n' : '') + draft;
+  if (mode === 'ALL') {
+    box.value = `TỔNG HỢP Ý KIẾN THẢO LUẬN (${targetList.length} ý kiến):
+` + draft;
+  } else {
+    box.value = (box.value ? box.value + '
+' : '') + draft;
+  }
 }
 
 async function saveSummary() {
@@ -192,6 +607,155 @@ async function saveSummary() {
   }
 }
 
+// ==========================================
+// 5. XUẤT CÁC MẪU TỔNG HỢP (WORD / EXCEL / IN PDF)
+// ==========================================
+function getCurrentMeetingContext() {
+  const mtg = appData.meetings.find(m => m.MeetingID === selectedMeetingId) || {};
+  const opinions = appData.opinions.filter(o => o.MeetingID === selectedMeetingId);
+  const summary = document.getElementById('txtSummary').value || mtg.Summary || '';
+  return { mtg, opinions, summary };
+}
+
+function exportSynthesisDoc() {
+  const { mtg, opinions, summary } = getCurrentMeetingContext();
+  const rowsHtml = opinions.map((o, i) => `
+    <tr>
+      <td style="text-align:center;">${i + 1}</td>
+      <td><b>${o.FullName}</b><br/><small>${o.Department || ''}</small></td>
+      <td>${o.Content}</td>
+      <td>${o.ChairReply || '<i>Chưa phản hồi</i>'}</td>
+    </tr>
+  `).join('');
+
+  const html = `
+    <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+    <head><meta charset='utf-8'><title>Báo cáo tổng hợp ý kiến</title>
+    <style>
+      body { font-family: "Times New Roman", serif; font-size: 13pt; line-height: 1.4; }
+      table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+      th, td { border: 1px solid #000; padding: 6px; vertical-align: top; }
+      th { background: #f2f2f2; }
+    </style></head>
+    <body>
+      <h2 style="text-align:center; margin-bottom:4px;">BÁO CÁO TỔNG HỢP Ý KIẾN THẢO LUẬN</h2>
+      <p style="text-align:center; margin-top:0;"><b>Phiên họp:</b> ${mtg.Title || ''}<br/>
+      <b>Thời gian:</b> ${mtg.StartTime || ''} | <b>Địa điểm:</b> ${mtg.Location || ''}</p>
+      <h4>I. CHI TIẾT Ý KIẾN ĐẠI BIỂU & PHẢN HỒI CỦA CHỦ TỌA</h4>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:6%;">STT</th>
+            <th style="width:22%;">Đại biểu / Đơn vị</th>
+            <th style="width:36%;">Nội dung ý kiến</th>
+            <th style="width:36%;">Ý kiến phản hồi của Chủ tọa</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml || '<tr><td colspan="4">Không có ý kiến</td></tr>'}</tbody>
+      </table>
+      <h4>II. NỘI DUNG TỔNG HỢP & KẾT LUẬN CỦA THƯ KÝ / CHỦ TRÌ</h4>
+      <div style="white-space: pre-line; border: 1px solid #ccc; padding: 10px;">${summary}</div>
+      <br/>
+      <table style="border:none;">
+        <tr style="border:none;">
+          <td style="border:none; width:50%; text-align:center;"><b>THƯ KÝ PHIÊN HỌP</b><br/><i>(Ký, ghi rõ họ tên)</i></td>
+          <td style="border:none; width:50%; text-align:center;"><b>CHỦ TỌA PHIÊN HỌP</b><br/><i>(Ký, ghi rõ họ tên)</i></td>
+        </tr>
+      </table>
+    </body></html>
+  `;
+
+  const blob = new Blob(['﻿', html], { type: 'application/msword' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `TongHopYKien_${mtg.MeetingID || 'PhienHop'}.doc`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportSynthesisExcel() {
+  const { mtg, opinions, summary } = getCurrentMeetingContext();
+  const rowsHtml = opinions.map((o, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td>${o.FullName}</td>
+      <td>${o.Department || ''}</td>
+      <td>${o.Content}</td>
+      <td>${o.CreatedAt}</td>
+      <td>${o.ChairReply || ''}</td>
+      <td>${o.RepliedBy || ''}</td>
+      <td>${o.Status}</td>
+    </tr>
+  `).join('');
+
+  const tableHtml = `
+    <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+    <head><meta charset="utf-8"></head>
+    <body>
+      <h3>BẢNG TỔNG HỢP Ý KIẾN - ${mtg.Title || ''}</h3>
+      <table border="1">
+        <thead>
+          <tr style="background:#d9edf7; font-weight:bold;">
+            <th>STT</th><th>Họ tên đại biểu</th><th>Đơn vị</th><th>Nội dung ý kiến</th>
+            <th>Thời gian gửi</th><th>Phản hồi của Chủ tọa</th><th>Người phản hồi</th><th>Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+      <br/>
+      <table border="1">
+        <tr><th>TỔNG HỢP CHUNG CỦA THƯ KÝ</th></tr>
+        <tr><td style="white-space:pre-line;">${summary}</td></tr>
+      </table>
+    </body></html>
+  `;
+
+  const blob = new Blob(['﻿', tableHtml], { type: 'application/vnd.ms-excel' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `BangTongHopYKien_${mtg.MeetingID || 'PhienHop'}.xls`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function printSynthesisReport() {
+  const { mtg, opinions, summary } = getCurrentMeetingContext();
+  const win = window.open('', '_blank');
+  const rows = opinions.map((o, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td><b>${o.FullName}</b><br/><small>${o.Department || ''}</small></td>
+      <td>${o.Content}</td>
+      <td>${o.ChairReply || ''}</td>
+    </tr>
+  `).join('');
+
+  win.document.write(`
+    <html><head><title>In báo cáo tổng hợp</title>
+    <style>
+      body { font-family: "Times New Roman", serif; padding: 24px; }
+      table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+      th, td { border: 1px solid #333; padding: 8px; text-align: left; vertical-align: top; }
+    </style></head><body>
+      <h2 style="text-align:center;">PHIẾU TỔNG HỢP Ý KIẾN PHIÊN HỌP</h2>
+      <p><b>Cuộc họp:</b> ${mtg.Title || ''} | <b>Thời gian:</b> ${mtg.StartTime || ''}</p>
+      <table>
+        <thead><tr><th>STT</th><th>Đại biểu</th><th>Ý kiến đóng góp</th><th>Phản hồi Chủ tọa</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <h4>Kết luận / Tổng hợp chung:</h4>
+      <div style="white-space:pre-line; border:1px solid #999; padding:12px;">${summary}</div>
+      <script>window.onload = () => { window.print(); };<\/script>
+    </body></html>
+  `);
+  win.document.close();
+}
+
+// ==========================================
+// 6. BIỂU QUYẾT ĐIỆN TỬ
+// ==========================================
 function renderPolls(meetingId) {
   const polls = appData.polls.filter(p => p.MeetingID === meetingId).reverse();
   document.getElementById('cntPolls').innerText = polls.length;
@@ -225,7 +789,7 @@ function renderPolls(meetingId) {
       `;
     }).join('');
 
-    const adminBtn = ADMIN_ROLES.includes(currentUser.Role) ? `
+    const adminBtn = STAFF_ROLES.includes(currentUser.Role) ? `
       <button onclick="togglePoll('${p.PollID}', '${p.Status === 'OPEN' ? 'CLOSED' : 'OPEN'}')"
               class="btn btn-sm ${p.Status === 'OPEN' ? 'btn-outline-danger' : 'btn-outline-success'}">
         ${p.Status === 'OPEN' ? 'Kết thúc biểu quyết' : 'Mở lại biểu quyết'}
